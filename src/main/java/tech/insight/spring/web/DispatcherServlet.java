@@ -5,8 +5,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import tech.insight.spring.BeanPostProcessor;
 import tech.insight.spring.Component;
+import tech.insight.spring.beans.BeanPostProcessor;
 
 import java.io.IOException;
 import java.io.InputStream;

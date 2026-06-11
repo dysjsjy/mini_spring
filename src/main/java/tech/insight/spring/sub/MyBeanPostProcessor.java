@@ -1,7 +1,7 @@
 package tech.insight.spring.sub;
 
-import tech.insight.spring.BeanPostProcessor;
 import tech.insight.spring.Component;
+import tech.insight.spring.beans.BeanPostProcessor;
 
 /**
  * @author gongxuanzhangmelt@gmail.com
