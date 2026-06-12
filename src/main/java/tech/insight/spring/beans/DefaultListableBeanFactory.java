@@ -28,8 +28,15 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
     /** 回填:用于 ApplicationContextAware 注入。可为空(纯 BeanFactory 场景)。 */
     private ApplicationContext applicationContext;
 
+    /** 配置环境:用于 @Value 占位符解析。可为空。 */
+    private tech.insight.spring.env.Environment environment;
+
     public void setApplicationContext(ApplicationContext applicationContext) {
         this.applicationContext = applicationContext;
+    }
+
+    public void setEnvironment(tech.insight.spring.env.Environment environment) {
+        this.environment = environment;
     }
 
     // ---------------- BeanDefinitionRegistry ----------------
@@ -116,6 +123,13 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
         beforeSingletonCreation(name);
         try {
             Object bean = createBean(bd);
+            // 若在循环依赖中已被提前曝光(二级缓存有),以提前曝光的引用为准,
+            // 保证别人拿到的和最终入池的是同一个对象(尤其 AOP 代理场景)。
+            // 对应 Spring doCreateBean 末尾的 earlySingletonExposure 段。
+            Object earlyReference = getSingleton(name, false);
+            if (earlyReference != null) {
+                bean = earlyReference;
+            }
             registerSingleton(name, bean);
             return bean;
         } finally {
@@ -126,12 +140,34 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
     @Override
     @SuppressWarnings("unchecked")
     public <T> T getBean(Class<T> beanType) {
-        String beanName = beanDefinitionMap.values().stream()
-            .filter(bd -> beanType.isAssignableFrom(bd.getBeanType()))
-            .map(BeanDefinition::getName)
-            .findFirst()
-            .orElse(null);
+        String beanName = determineCandidate(beanType, null);
         return (T) getBean(beanName);
+    }
+
+    /**
+     * 同类型多候选时的决议:唯一→直接用;@Qualifier 指定→按名字;@Primary→优先;
+     * 否则抛"期望单个却找到多个"。对应 Spring 的 {@code determineAutowireCandidate}。
+     */
+    private String determineCandidate(Class<?> type, String qualifier) {
+        List<String> names = getBeanNamesForType(type);
+        if (names.isEmpty()) {
+            return null;
+        }
+        if (names.size() == 1) {
+            return names.get(0);
+        }
+        if (qualifier != null && names.contains(qualifier)) {
+            return qualifier;
+        }
+        List<String> primaries = names.stream()
+            .filter(n -> getBeanDefinition(n) != null && getBeanDefinition(n).isPrimary())
+            .toList();
+        if (primaries.size() == 1) {
+            return primaries.get(0);
+        }
+        throw new RuntimeException(
+            "类型 " + type.getName() + " 有多个候选 bean " + names
+                + ",需用 @Primary 或注入点 @Qualifier 消歧");
     }
 
     @Override
@@ -156,8 +192,8 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
     protected Object createBean(BeanDefinition bd) {
         String name = bd.getName();
         try {
-            // 1. 实例化
-            Object bean = bd.getConstructor().newInstance();
+            // 1. 实例化:工厂方法(@Bean)或构造器
+            Object bean = instantiate(bd);
 
             // 2. 提前曝光:把 ObjectFactory 放入三级缓存(仅单例),供循环依赖引用
             if (bd.isSingleton()) {
@@ -181,6 +217,22 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
         }
     }
 
+    /** 实例化:@Bean 方法走"调配置类方法",否则走无参构造器。 */
+    private Object instantiate(BeanDefinition bd) throws Exception {
+        if (bd.getFactoryMethod() != null) {
+            Object factoryBean = getBean(bd.getFactoryBeanName());
+            java.lang.reflect.Method fm = bd.getFactoryMethod();
+            Class<?>[] paramTypes = fm.getParameterTypes();
+            Object[] args = new Object[paramTypes.length];
+            for (int i = 0; i < paramTypes.length; i++) {
+                args[i] = getBean(paramTypes[i]);   // 形参依赖按类型注入
+            }
+            fm.setAccessible(true);
+            return fm.invoke(factoryBean, args);
+        }
+        return bd.getConstructor().newInstance();
+    }
+
     /** 三级缓存的代理插入点:依次询问 BPP 是否要把提前引用换成代理对象。 */
     protected Object getEarlyBeanReference(Object bean, String beanName) {
         Object exposed = bean;
@@ -192,9 +244,39 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
 
     private void populateBean(Object bean, BeanDefinition bd) throws IllegalAccessException {
         for (Field field : bd.getAutowiredFields()) {
-            Object value = getBean(field.getType());
-            injectField(bean, field, value);
+            // 注入点带 @Qualifier 时按名字精确匹配,否则按类型决议(含 @Primary)
+            String qualifier = field.isAnnotationPresent(tech.insight.spring.Qualifier.class)
+                ? field.getAnnotation(tech.insight.spring.Qualifier.class).value()
+                : null;
+            String candidate = determineCandidate(field.getType(), qualifier);
+            injectField(bean, field, getBean(candidate));
         }
+        // @Value 字段:解析占位符 → 类型转换 → 注入
+        for (Field field : bd.getValueFields()) {
+            String expr = field.getAnnotation(tech.insight.spring.Value.class).value();
+            String resolved = environment != null ? environment.resolvePlaceholders(expr) : expr;
+            injectField(bean, field, convert(resolved, field.getType()));
+        }
+    }
+
+    /** 极简类型转换:String → 基本类型/包装类型/String。 */
+    private Object convert(String value, Class<?> targetType) {
+        if (targetType == String.class) {
+            return value;
+        }
+        if (targetType == int.class || targetType == Integer.class) {
+            return Integer.valueOf(value);
+        }
+        if (targetType == long.class || targetType == Long.class) {
+            return Long.valueOf(value);
+        }
+        if (targetType == boolean.class || targetType == Boolean.class) {
+            return Boolean.valueOf(value);
+        }
+        if (targetType == double.class || targetType == Double.class) {
+            return Double.valueOf(value);
+        }
+        throw new RuntimeException("@Value 暂不支持的类型: " + targetType.getName());
     }
 
     private Object initializeBean(Object bean, BeanDefinition bd) throws Exception {
@@ -217,12 +299,16 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
         return current;
     }
 
+    /**
+     * 只处理"工厂级"Aware(在 BPP before 之前回调)。上下文级的
+     * {@link ApplicationContextAware} 已移交 {@code ApplicationContextAwareProcessor}(BPP)。
+     */
     private void invokeAwareMethods(Object bean, String beanName) {
         if (bean instanceof BeanNameAware aware) {
             aware.setBeanName(beanName);
         }
-        if (bean instanceof ApplicationContextAware aware && applicationContext != null) {
-            aware.setApplicationContext(applicationContext);
+        if (bean instanceof BeanFactoryAware aware) {
+            aware.setBeanFactory(this);
         }
     }
 

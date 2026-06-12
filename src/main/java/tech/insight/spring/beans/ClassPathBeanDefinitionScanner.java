@@ -2,6 +2,7 @@ package tech.insight.spring.beans;
 
 import tech.insight.spring.BeanDefinition;
 import tech.insight.spring.Component;
+import tech.insight.spring.Configuration;
 
 import java.io.File;
 import java.io.IOException;
@@ -37,7 +38,9 @@ public class ClassPathBeanDefinitionScanner {
         List<Class<?>> classes = doScan(packageName);
         int count = 0;
         for (Class<?> type : classes) {
-            if (type.isAnnotationPresent(Component.class)) {
+            // 识别 @Component;@Configuration 也是候选(它语义上是配置类,需被解析 @Bean)。
+            // 注:Java 的 isAnnotationPresent 不认元注解,故此处显式判断两者。
+            if (type.isAnnotationPresent(Component.class) || type.isAnnotationPresent(Configuration.class)) {
                 BeanDefinition bd = new BeanDefinition(type);
                 registry.registerBeanDefinition(bd.getName(), bd);
                 count++;

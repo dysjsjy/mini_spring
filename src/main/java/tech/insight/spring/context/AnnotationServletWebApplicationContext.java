@@ -41,6 +41,10 @@ public class AnnotationServletWebApplicationContext extends AbstractApplicationC
     protected ConfigurableListableBeanFactory obtainFreshBeanFactory() throws Exception {
         DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
         new ClassPathBeanDefinitionScanner(beanFactory).scan(basePackage);
+        // 注册内置 BFPP:解析 @Configuration / @Bean(对齐 Spring 的内置后置处理器)
+        tech.insight.spring.BeanDefinition configPP = new tech.insight.spring.BeanDefinition(
+            tech.insight.spring.beans.ConfigurationClassPostProcessor.class);
+        beanFactory.registerBeanDefinition(configPP.getName(), configPP);
         return beanFactory;
     }
 

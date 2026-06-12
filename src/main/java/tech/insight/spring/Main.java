@@ -16,5 +16,22 @@ public class Main {
         ApplicationContext context =
             new AnnotationServletWebApplicationContext("tech.insight.spring");
         context.registerShutdownHook();
+
+        // 演示 @Lazy + @Scope("prototype"):上面启动日志里不会出现 PrototypeBean 的实例化,
+        // 直到这里首次 getBean 才创建,且两次取到的是不同实例。
+        System.out.println("=== 首次 getBean(PrototypeBean) ===");
+        Object p1 = context.getBean("PrototypeBean");
+        System.out.println("=== 再次 getBean(PrototypeBean) ===");
+        Object p2 = context.getBean("PrototypeBean");
+        System.out.println("两次原型是否同一实例: " + (p1 == p2));
+
+        // 演示 AOP + 循环依赖:B 注入的 A 应是代理,且与 getBean(serviceA) 是同一对象。
+        Object a = context.getBean("serviceA");
+        tech.insight.spring.sub.BService b =
+            (tech.insight.spring.sub.BService) context.getBean("bService");
+        System.out.println("getBean(A) 是代理: " + a.getClass().getName().contains("Proxy"));
+        System.out.println("B 持有的 A == getBean(A): " + (b.getServiceA() == a));
+        System.out.println("调用代理方法:");
+        ((tech.insight.spring.sub.ServiceA) a).work();
     }
 }
