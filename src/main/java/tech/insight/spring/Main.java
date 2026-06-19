@@ -33,5 +33,13 @@ public class Main {
         System.out.println("B 持有的 A == getBean(A): " + (b.getServiceA() == a));
         System.out.println("调用代理方法:");
         ((tech.insight.spring.sub.ServiceA) a).work();
+
+        // 演示 i18n(MessageSource):同一 code 按 locale 解析到不同语言,占位符 {0} 被填充。
+        System.out.println("[i18n] en -> "
+            + context.getMessage("greeting", new Object[]{"Tom"}, null, java.util.Locale.ENGLISH));
+        System.out.println("[i18n] zh -> "
+            + context.getMessage("greeting", new Object[]{"小明"}, null, java.util.Locale.SIMPLIFIED_CHINESE));
+        System.out.println("[i18n] 缺失 code 回退默认 -> "
+            + context.getMessage("not.exist", null, "fallback-default", java.util.Locale.ENGLISH));
     }
 }

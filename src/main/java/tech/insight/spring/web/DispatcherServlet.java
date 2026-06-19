@@ -13,8 +13,8 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,8 +25,11 @@ import java.util.regex.Pattern;
 public class DispatcherServlet extends HttpServlet implements BeanPostProcessor {
 
     private static final Pattern PATTERN = Pattern.compile("shengsheng\\{(.*?)}");
+    private static final Map<String, WebHandler> HANDLER_MAP = new ConcurrentHashMap<>();
 
-    private Map<String, WebHandler> handlerMap = new HashMap<>();
+    public static void resetHandlers() {
+        HANDLER_MAP.clear();
+    }
 
     @Override
     protected void service(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
@@ -105,7 +108,7 @@ public class DispatcherServlet extends HttpServlet implements BeanPostProcessor 
     }
 
     private WebHandler findHandler(HttpServletRequest req) {
-        return handlerMap.get(req.getRequestURI());
+        return HANDLER_MAP.get(req.getRequestURI());
     }
 
     @Override
@@ -121,7 +124,7 @@ public class DispatcherServlet extends HttpServlet implements BeanPostProcessor 
                 RequestMapping methodRm = m.getAnnotation(RequestMapping.class);
                 String key = classUrl.concat(methodRm.value());
                 WebHandler webHandler = new WebHandler(bean, m);
-                if (handlerMap.put(key, webHandler) != null) {
+                if (HANDLER_MAP.put(key, webHandler) != null) {
                     throw new RuntimeException("controller定义重复：" + key);
                 }
             });

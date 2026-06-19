@@ -1,12 +1,9 @@
 package tech.insight.spring.web;
 
-import tech.insight.spring.Component;
-
 /**
  * @author gongxuanzhangmelt@gmail.com
  **/
 @Controller
-@Component
 @RequestMapping("/hello")
 public class HelloController {
 

@@ -30,7 +30,7 @@
 | G | `initMessageSource`(i18n)、`Lifecycle`/`SmartLifecycle`、`finishRefresh` 初始化 LifecycleProcessor | 都没有 | "refresh 第 7、11 步还做了什么?" |
 
 > 结论:**A / C / F 是高价值项**(直击高频面试题且能让现有代码自洽),
-> B / D / E 是"让流程更真"的中价值项,G 偏冷门可选。
+> B / D / E 是"让流程更真"的中价值项,G 虽偏冷门,但已补齐到可讲可跑状态。
 
 ---
 
@@ -44,14 +44,18 @@
 | D | `@Scope`/`@Lazy`/`@Primary`/`@Qualifier` 解析与候选决议 | 注解元数据 / 候选者决议 | ★★ | ✅ 完成 | `phase-D-annotations-injection.md` |
 | E | BFPP/BPP 排序 + `BeanDefinitionRegistryPostProcessor` 拆分 | `PostProcessorRegistrationDelegate` | ★★ | ✅ 完成 | `phase-E-ordering.md` |
 | F | `LogAutoProxyCreator` 极简 AOP 自动代理 + 三级缓存一致性 | `AbstractAutoProxyCreator` | ★★★ | ✅ 完成 | `phase-F-aop-proxy.md` |
-| G | (可选)`initMessageSource` / `Lifecycle` / `SmartLifecycle` | i18n / 生命周期处理器 | ★ | ⬜ 未做 | 见本文件末尾"可选项" |
+| G | `initMessageSource` / `Lifecycle` / `SmartLifecycle` | i18n / 生命周期处理器 | ★ | ✅ 完成 | `phase-G-message-source-lifecycle.md` |
 
 详细设计见同目录分文件。每个分文件包含:**改什么、新增/修改哪些类、关键代码骨架、
 对应 Spring 源码、验收标准**。
 
+学习入口:
+
+- `学习指南.md` —— 按问题顺序学习 A~G,知道每阶段该先看什么、该验证什么
+
 ---
 
-## 落地结果与实测记录(A~F 已完成)
+## 落地结果与实测记录(A~G 已完成)
 
 `mvn clean compile` 通过;启动 `Main` 后实测输出验证了每个阶段:
 
@@ -63,7 +67,11 @@
 - **阶段 E**:BFPP 执行顺序实测 `PriorityOrdered(0) → Ordered(100) → 无序`;`ConfigurationClassPostProcessor` 作为 Registry 子接口先于普通 BFPP,其注册的 `greeter`/`greetingMessage` 被后续 BFPP 看到。
 - **阶段 F**:`getBean(A) 是代理: true`、`B 持有的 A == getBean(A): true`、调用走 `[AOP] before/after work`
   —— 循环依赖 + AOP 下,提前曝光的代理与最终入池对象为同一个(三级缓存真正落地)。
+- **阶段 G**:`messageSource` 在第 7 步初始化,`getMessage("greeting", ...)` 能按 `Locale` 命中 `messages*.properties`;
+  `DemoLifecycleBean.start` 先于 `WebServerStartStopLifecycle.start`,关闭时反向 stop,Tomcat 端口由 `Environment`
+  解析 `server.port`(系统属性优先,配置文件次之)。
 - **回归**:`/hello/a`、`/hello/json` 带参数访问正常返回。
+- **烟测**:`src/test/java/tech/insight/spring/PlanCompletionSmoke.java` 真实启动容器、发 HTTP 请求、校验 i18n/AOP/原型作用域,最后显式 `close()`。
 
 ### 新增 / 改动的关键类
 
@@ -76,16 +84,20 @@
   Scope / Lazy / Primary / Qualifier / Log     (D/F 注解)
   beans/ConfigurationClassPostProcessor        (C→E 升级为 Registry 子接口)
   beans/Ordered / PriorityOrdered / BeanDefinitionRegistryPostProcessor / OrderComparatorUtils (E)
+  context/MessageSource / DelegatingMessageSource / ResourceBundleMessageSource  (G)
+  context/Lifecycle / SmartLifecycle / LifecycleProcessor / DefaultLifecycleProcessor / WebServerStartStopLifecycle (G)
   sub/ 演示 bean:AppConfig/Greeter, Animal/Tiger/Lion/ZooKeeper, PrototypeBean,
-       ServerConfig, OrderedBfpp/PriorityOrderedBfpp, ServiceA/AServiceImpl/BService/LogAutoProxyCreator
+       ServerConfig, OrderedBfpp/PriorityOrderedBfpp, ServiceA/AServiceImpl/BService/LogAutoProxyCreator,
+       DemoMessageSource, DemoLifecycleBean
 改动:
   BeanDefinition          —— 工厂方法构造器、@Scope/@Lazy/@Primary、@Value 字段
   DefaultListableBeanFactory —— 工厂方法实例化、候选决议、@Value 注入+类型转换、瘦身 invokeAwareMethods
   DefaultSingletonBeanRegistry / doGetSingleton —— 提前曝光一致性校验(F 关键修复)
   AbstractApplicationContext —— prepareBeanFactory 注册 AwareProcessor、Environment 下沉、
-                                invokeBeanFactoryPostProcessors 两阶段+排序、registerBeanPostProcessors 排序
+                                invokeBeanFactoryPostProcessors 两阶段+排序、registerBeanPostProcessors 排序、
+                                initMessageSource / initLifecycleProcessor / finishRefresh / close
   ClassPathBeanDefinitionScanner —— 识别 @Configuration
-  Annotation*ApplicationContext —— 注册内置 ConfigurationClassPostProcessor
+  Annotation*ApplicationContext —— 注册内置 ConfigurationClassPostProcessor;Web 上下文从 Environment 解析 server.port
 ```
 
 ---
@@ -99,14 +111,14 @@
 
 ---
 
-## 可选项(阶段 G,冷门,做不做都行)
+## 阶段 G 收口
 
-- **initMessageSource**:加一个 `MessageSource` 接口 + `ResourceBundleMessageSource`,
-  在 refresh 第 7 步附近初始化。演示 i18n,面试极少深问。
-- **Lifecycle / SmartLifecycle**:加 `Lifecycle` 接口,`finishRefresh` 里调
-  `LifecycleProcessor.onRefresh()` 启动所有 `SmartLifecycle`。真 Spring 里
-  内嵌容器(`WebServerStartStopLifecycle`)就是走这条路,可以把 Tomcat 的
-  start 从 `finishRefresh` 改成由 SmartLifecycle 驱动,更贴源码。
+- `initMessageSource()` 先尝试取容器里名为 `messageSource` 的 bean,找不到时回退到
+  `DelegatingMessageSource`;当前示例使用 `DemoMessageSource -> ResourceBundleMessageSource("messages")`。
+- `finishRefresh()` 里初始化 `DefaultLifecycleProcessor`,按 `phase` 升序启动
+  `SmartLifecycle`;关闭时按降序停止,所以 `DemoLifecycleBean` 先启后停、Tomcat 最后启最先停。
+- `AnnotationServletWebApplicationContext` 在第 9 步创建 Tomcat,第 12 步把它包装成
+  `WebServerStartStopLifecycle` 注册为手动单例;真正的 `start()` 由生命周期处理器统一驱动。
 
 ---
 

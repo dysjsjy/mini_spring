@@ -3,11 +3,14 @@ package tech.insight.spring;
 import tech.insight.spring.beans.DisposableBean;
 import tech.insight.spring.beans.InitializingBean;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Bean 的元数据描述。对应 Spring 的 {@code BeanDefinition}。
@@ -96,17 +99,61 @@ public class BeanDefinition {
         this.autowiredFields = List.of();
     }
 
-    /** bean 名来源:优先 @Component(name),其次 @Configuration(name),否则用简单类名。 */
+    /** bean 名来源:@Component/@Configuration/@Controller 等组件注解上的 value/name,否则用简单类名。 */
     private static String resolveName(Class<?> type) {
-        Component component = type.getDeclaredAnnotation(Component.class);
-        if (component != null && !component.name().isEmpty()) {
-            return component.name();
-        }
-        Configuration configuration = type.getDeclaredAnnotation(Configuration.class);
-        if (configuration != null && !configuration.name().isEmpty()) {
-            return configuration.name();
+        for (Annotation annotation : type.getDeclaredAnnotations()) {
+            if (isComponentStereotype(annotation.annotationType())) {
+                String name = resolveNameAttribute(annotation);
+                if (!name.isEmpty()) {
+                    return name;
+                }
+            }
         }
         return type.getSimpleName();
+    }
+
+    private static boolean isComponentStereotype(Class<?> annotationType) {
+        return annotationType == Component.class || hasComponentStereotype(annotationType, new LinkedHashSet<>());
+    }
+
+    private static boolean hasComponentStereotype(Class<?> type, Set<Class<?>> visited) {
+        if (!visited.add(type)) {
+            return false;
+        }
+        if (type.isAnnotationPresent(Component.class)) {
+            return true;
+        }
+        for (Annotation annotation : type.getAnnotations()) {
+            if (hasComponentStereotype(annotation.annotationType(), visited)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String resolveNameAttribute(Annotation annotation) {
+        String value = getStringAttribute(annotation, "value");
+        String name = getStringAttribute(annotation, "name");
+        if (!value.isEmpty() && !name.isEmpty() && !value.equals(name)) {
+            throw new RuntimeException(annotation.annotationType().getName()
+                + " 的 value 和 name 不能配置为不同值");
+        }
+        return !value.isEmpty() ? value : name;
+    }
+
+    private static String getStringAttribute(Annotation annotation, String attributeName) {
+        try {
+            Method method = annotation.annotationType().getMethod(attributeName);
+            if (method.getReturnType() != String.class) {
+                return "";
+            }
+            return (String) method.invoke(annotation);
+        } catch (NoSuchMethodException e) {
+            return "";
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("读取注解属性失败: " + annotation.annotationType().getName()
+                + "#" + attributeName, e);
+        }
     }
 
     public boolean isSingleton() {

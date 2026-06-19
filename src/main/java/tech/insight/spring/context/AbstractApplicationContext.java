@@ -32,10 +32,15 @@ import java.util.Set;
  **/
 public abstract class AbstractApplicationContext implements ApplicationContext {
 
+    /** 上下文级 MessageSource bean 的约定名(对齐 Spring)。 */
+    public static final String MESSAGE_SOURCE_BEAN_NAME = "messageSource";
+
     private DefaultListableBeanFactory beanFactory;
     private ApplicationEventMulticaster eventMulticaster;
     private long startupTime;
     private tech.insight.spring.env.Environment environment;
+    private MessageSource messageSource;
+    private LifecycleProcessor lifecycleProcessor;
 
     /**
      * 容器启动流程模板方法(对齐 Spring 的 12 步)。
@@ -61,19 +66,22 @@ public abstract class AbstractApplicationContext implements ApplicationContext {
         // 6. 注册 BeanPostProcessor(只注册不执行)
         registerBeanPostProcessors(beanFactory);
 
-        // 7. 初始化事件广播器
+        // 7. 初始化 MessageSource(i18n):取 messageSource bean,无则用兜底
+        initMessageSource();
+
+        // 8. 初始化事件广播器
         initApplicationEventMulticaster();
 
-        // 8. 子类扩展:Web 容器在这里创建
+        // 9. 子类扩展:Web 容器在这里创建
         onRefresh();
 
-        // 9. 注册监听器
+        // 10. 注册监听器
         registerListeners();
 
-        // 10. 实例化所有非懒加载单例(核心:bean 在这里走完整生命周期)
+        // 11. 实例化所有非懒加载单例(核心:bean 在这里走完整生命周期)
         finishBeanFactoryInitialization(beanFactory);
 
-        // 11. 完成刷新:发布 ContextRefreshedEvent、真正启动 Web 容器等
+        // 12. 完成刷新:启动 Lifecycle、发布 ContextRefreshedEvent、启动 Web 容器等
         finishRefresh();
     }
 
@@ -141,6 +149,23 @@ public abstract class AbstractApplicationContext implements ApplicationContext {
         this.eventMulticaster = new SimpleApplicationEventMulticaster();
     }
 
+    /**
+     * 第 7 步:初始化 MessageSource(i18n)。
+     * 若容器里有名为 {@code messageSource} 的 bean,就用它;否则用兜底
+     * {@link DelegatingMessageSource}(返回 defaultMessage 或 code 本身)。
+     * 对应 Spring 的 {@code initMessageSource}。
+     */
+    protected void initMessageSource() {
+        if (this.beanFactory.containsBeanDefinition(MESSAGE_SOURCE_BEAN_NAME)) {
+            Object bean = this.beanFactory.getBean(MESSAGE_SOURCE_BEAN_NAME);
+            if (bean instanceof MessageSource ms) {
+                this.messageSource = ms;
+                return;
+            }
+        }
+        this.messageSource = new DelegatingMessageSource();
+    }
+
     /** 默认空,Web 上下文覆盖以创建 Tomcat。对应 Spring 的 {@code onRefresh}。 */
     protected void onRefresh() throws Exception {
     }
@@ -158,7 +183,15 @@ public abstract class AbstractApplicationContext implements ApplicationContext {
     }
 
     protected void finishRefresh() throws Exception {
+        // 初始化并启动 LifecycleProcessor:驱动所有 SmartLifecycle(含内嵌 Web 容器)启动
+        initLifecycleProcessor();
+        this.lifecycleProcessor.onRefresh();
         publishEvent(new ContextRefreshedEvent(this));
+    }
+
+    /** 初始化生命周期处理器(对应 Spring 的 {@code initLifecycleProcessor})。 */
+    protected void initLifecycleProcessor() {
+        this.lifecycleProcessor = new DefaultLifecycleProcessor(this.beanFactory);
     }
 
     // ---------------- 事件发布 ----------------
@@ -170,21 +203,33 @@ public abstract class AbstractApplicationContext implements ApplicationContext {
         }
     }
 
+    // ---------------- 国际化(委托给 MessageSource) ----------------
+
+    @Override
+    public String getMessage(String code, Object[] args, String defaultMessage,
+                             java.util.Locale locale) {
+        return this.messageSource.getMessage(code, args, defaultMessage, locale);
+    }
+
     // ---------------- 关闭流程 ----------------
 
     @Override
     public void close() {
         // 1. 发布关闭事件
         publishEvent(new ContextClosedEvent(this));
-        // 2. 子类扩展:停止 Web 容器
+        // 2. 停止所有 Lifecycle(按 phase 降序;内嵌 Web 容器在此停止)
+        if (this.lifecycleProcessor != null) {
+            this.lifecycleProcessor.onClose();
+        }
+        // 3. 子类扩展:释放 Web 容器等剩余资源
         try {
             onClose();
         } catch (Exception e) {
             throw new RuntimeException("关闭 Web 容器失败", e);
         }
-        // 3. 销毁单例(逆序调用销毁回调)
+        // 4. 销毁单例(逆序调用销毁回调)
         destroyBeans();
-        // 4. 清空单例池
+        // 5. 清空单例池
         this.beanFactory.clearSingletonCache();
     }
 
@@ -237,5 +282,9 @@ public abstract class AbstractApplicationContext implements ApplicationContext {
 
     protected long getStartupTime() {
         return this.startupTime;
+    }
+
+    protected tech.insight.spring.env.Environment getEnvironment() {
+        return this.environment;
     }
 }

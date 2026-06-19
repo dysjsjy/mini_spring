@@ -173,12 +173,23 @@ public class DefaultListableBeanFactory extends DefaultSingletonBeanRegistry
     @Override
     @SuppressWarnings("unchecked")
     public <T> List<T> getBeans(Class<T> beanType) {
-        return beanDefinitionMap.values().stream()
+        java.util.LinkedHashMap<String, T> result = new java.util.LinkedHashMap<>();
+        // 1. 来自 BeanDefinition 的 bean
+        beanDefinitionMap.values().stream()
             .filter(bd -> beanType.isAssignableFrom(bd.getBeanType()))
-            .map(BeanDefinition::getName)
-            .map(this::getBean)
-            .map(bean -> (T) bean)
-            .toList();
+            .forEach(bd -> result.put(bd.getName(), (T) getBean(bd.getName())));
+        // todo 我有个问题，为什么这里大家都能代表ApplicationEvent？也就是符合beanType.isAssignableFrom(bd.getBeanType())？
+        // todo 为什么在onRefresh的时候都能代表tech.insight.spring.context.Lifecycle？
+        // 2. 手动注册、没有 BeanDefinition 的单例(如 WebServerStartStopLifecycle、
+        //    事件广播器)。对齐 Spring:getBeanNamesForType 同时覆盖手动单例。
+        for (Map.Entry<String, Object> entry : getSingletonObjects().entrySet()) {
+            if (!result.containsKey(entry.getKey())
+                    && !beanDefinitionMap.containsKey(entry.getKey())
+                    && beanType.isInstance(entry.getValue())) {
+                result.put(entry.getKey(), (T) entry.getValue());
+            }
+        }
+        return new ArrayList<>(result.values());
     }
 
     // ---------------- 创建 bean:完整生命周期 ----------------

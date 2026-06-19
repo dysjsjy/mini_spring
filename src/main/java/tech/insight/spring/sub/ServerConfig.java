@@ -8,7 +8,7 @@ import tech.insight.spring.Value;
  * 演示 @Value:
  * <ul>
  *   <li>{@code appName} 从 application.properties 读取(app.name=mini-spring)</li>
- *   <li>{@code port} 用默认值(配置缺失 → 取 8080)</li>
+ *   <li>{@code port} 优先读 {@code server.port},缺失时再回退到 8080</li>
  * </ul>
  *
  * @author mini-spring

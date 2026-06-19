@@ -68,6 +68,7 @@ new ApplicationContext(pkg)
 
 后续每个阶段的详细设计见同目录下分文件:
 
+- `学习指南.md` —— 怎么读这一部分、先看什么、每阶段要回答哪些问题
 - `phase-1-3-skeleton.md` —— 接口分层、`refresh()` 模板、扫描注册
 - `phase-4-6-postprocessors-and-lifecycle.md` —— BFPP、BPP 注册、完整生命周期、三级缓存
 - `phase-7-9-events-web-close.md` —— 事件机制、Tomcat 接入 onRefresh、优雅关闭

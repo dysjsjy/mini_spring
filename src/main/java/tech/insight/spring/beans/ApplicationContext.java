@@ -19,4 +19,10 @@ public interface ApplicationContext extends BeanFactory, ApplicationEventPublish
 
     /** 注册 JVM 关闭钩子,进程退出时自动 close。 */
     void registerShutdownHook();
+
+    /**
+     * 国际化:按 code 解析消息(委托给内部持有的 MessageSource)。
+     * 对齐 Spring —— ApplicationContext 本身就是一个 MessageSource。
+     */
+    String getMessage(String code, Object[] args, String defaultMessage, java.util.Locale locale);
 }
