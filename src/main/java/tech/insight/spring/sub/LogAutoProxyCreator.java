@@ -1,6 +1,5 @@
 package tech.insight.spring.sub;
 
-import tech.insight.spring.Component;
 import tech.insight.spring.Log;
 import tech.insight.spring.beans.BeanPostProcessor;
 
@@ -21,9 +20,13 @@ import java.util.Set;
  *       而非半成品对象,从而保证循环引用各方拿到的是<b>同一个代理</b>。</li>
  * </ul>
  *
+ * <p>已被通用的 {@code AnnotationAwareAspectJAutoProxyCreator + @Aspect} 替代。
+ * 本类保留给学习者对比"固定规则代理"和"Advisor 通知链代理"的差异,不再标注
+ * {@code @Component},因此不会被自动注册。
+ *
  * @author mini-spring
  **/
-@Component
+@Deprecated
 public class LogAutoProxyCreator implements BeanPostProcessor {
 
     /** 已在 getEarlyBeanReference 阶段提前代理过的 bean 名,after 阶段不再重复包装。 */

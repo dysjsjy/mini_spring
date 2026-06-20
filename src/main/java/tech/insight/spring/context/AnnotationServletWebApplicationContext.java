@@ -53,6 +53,10 @@ public class AnnotationServletWebApplicationContext extends AbstractApplicationC
         tech.insight.spring.BeanDefinition configPP = new tech.insight.spring.BeanDefinition(
             tech.insight.spring.beans.ConfigurationClassPostProcessor.class);
         beanFactory.registerBeanDefinition(configPP.getName(), configPP);
+        // 注册内置 AOP BPP:解析 @Aspect 并为命中切点的 bean 创建代理。
+        tech.insight.spring.BeanDefinition aopCreator = new tech.insight.spring.BeanDefinition(
+            tech.insight.spring.aop.AnnotationAwareAspectJAutoProxyCreator.class);
+        beanFactory.registerBeanDefinition(aopCreator.getName(), aopCreator);
         return beanFactory;
     }
 

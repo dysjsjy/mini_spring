@@ -1,8 +1,10 @@
 package tech.insight.spring;
 
 import tech.insight.spring.beans.ApplicationContext;
+import tech.insight.spring.aop.AopUtils;
 import tech.insight.spring.context.AnnotationServletWebApplicationContext;
 import tech.insight.spring.sub.BService;
+import tech.insight.spring.sub.LoggingAspect;
 import tech.insight.spring.sub.ServiceA;
 
 import java.io.IOException;
@@ -47,12 +49,16 @@ public class PlanCompletionSmoke {
 
         Object serviceA = context.getBean("serviceA");
         BService bService = (BService) context.getBean("bService");
-        assertTrue(serviceA.getClass().getName().contains("Proxy"),
+        assertTrue(AopUtils.isAopProxy(serviceA),
             "serviceA 应被 AOP 代理");
         assertTrue(bService.getServiceA() == serviceA,
             "循环依赖里提前曝光的代理应与最终单例同一对象");
+        LoggingAspect loggingAspect = context.getBean(LoggingAspect.class);
+        int beforeCount = loggingAspect.getInvocationCount();
         String result = ((ServiceA) serviceA).work();
         assertContains(result, "holds B=true", "代理调用后的业务返回值异常");
+        assertTrue(loggingAspect.getInvocationCount() == beforeCount + 1,
+            "@Around 通知应在 ServiceA.work 调用时执行一次");
     }
 
     private static void verifyMessages(ApplicationContext context) {
